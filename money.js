@@ -33,7 +33,7 @@ const cat=id=>M.cats.find(c=>c.id===id);
 const fm=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+(M.cur?' '+M.cur:'');
 const num=v=>parseFloat(String(v).replace(/\s/g,'').replace(',','.'));
 const now=new Date();
-let V={mode:'month',y:now.getFullYear(),m:now.getMonth()};
+let V={mode:'month',y:now.getFullYear(),m:now.getMonth(),f:null};
 
 function range(){
   if(V.mode==='all')return ['0000-00-00','9999-99-99'];
@@ -42,11 +42,12 @@ function range(){
 }
 function view(keep){
   const y=window.scrollY,[a,b]=range();
-  const ops=M.ops.filter(o=>o.date>=a&&o.date<=b).sort((x,z)=>z.date.localeCompare(x.date)||(z.ts|0)-(x.ts|0));
+  let ops=M.ops.filter(o=>o.date>=a&&o.date<=b).sort((x,z)=>z.date.localeCompare(x.date)||(z.ts|0)-(x.ts|0));
+  if(V.f)ops=ops.filter(o=>o.type===V.f.t&&(o.cat||'_')===V.f.id);
   const sum=t=>ops.filter(o=>o.type===t).reduce((s,o)=>s+o.amount,0);
   const inc=sum('in'),exp=sum('out'),bal=inc-exp;
   const bycat=t=>{const m={};ops.filter(o=>o.type===t).forEach(o=>{m[o.cat]=(m[o.cat]||0)+o.amount});return Object.entries(m).sort((p,q)=>q[1]-p[1])};
-  const bars=(t,tot)=>bycat(t).map(([id,v])=>{const c=cat(id),p=tot?Math.round(v/tot*100):0;return `<div class="tr"><span>${esc(c?c.name:'Без категории')}</span><span>${fm(v)} · ${p}%</span></div><div class="bar2" style="margin-top:0"><i style="width:${p}%;background:${t==='in'?GREEN:RED}"></i></div>`}).join('');
+  const bars=(t,tot)=>bycat(t).map(([id,v])=>{const c=cat(id),p=tot?Math.round(v/tot*100):0;return `<div data-a="cat" data-id="${esc(id||'_')}" data-t="${t}" style="cursor:pointer"><div class="tr"><span>${esc(c?c.name:'Без категории')} ›</span><span>${fm(v)} · ${p}%</span></div><div class="bar2" style="margin-top:0"><i style="width:${p}%;background:${t==='in'?GREEN:RED}"></i></div></div>`}).join('');
   const label=V.mode==='month'?MONTHS[V.m]+' '+V.y:V.mode==='year'?String(V.y):'За всё время';
   let days='',last='';
   const dayTot={};ops.forEach(o=>{dayTot[o.date]=(dayTot[o.date]||0)+(o.type==='in'?o.amount:-o.amount)});
@@ -55,13 +56,16 @@ function view(keep){
     const c=cat(o.cat);
     days+=`<div class="mrow" data-a="edit" data-id="${o.id}"><div><b>${esc(c?c.name:'Без категории')}</b>${o.note?`<div class="mute">${esc(o.note)}</div>`:''}</div><span class="${o.type==='in'?'inc':'exp'}">${o.type==='in'?'+':'−'}${fm(o.amount)}</span></div>`;
   });
+  const fcat=V.f&&cat(V.f.id==='_'?'':V.f.id);
   const b2=$('#moneybody');
   b2.innerHTML=`<div class="nav"><button class="ghost" data-a="cats">Категории</button><button class="ghost" data-a="cur">Валюта${M.cur?' ('+esc(M.cur)+')':''}</button></div>
   <div class="tabs" style="margin:6px 0 4px"><button data-mode="month" class="${V.mode==='month'?'on':''}">Месяц</button><button data-mode="year" class="${V.mode==='year'?'on':''}">Год</button><button data-mode="all" class="${V.mode==='all'?'on':''}">Всё время</button></div>
   <div class="pn">${V.mode==='all'?'<span></span>':'<button data-a="prev" aria-label="Назад">‹</button>'}<b>${label}</b>${V.mode==='all'?'<span></span>':'<button data-a="next" aria-label="Вперёд">›</button>'}</div>
-  <div class="sumg"><div><span>Доходы</span><b class="inc">${fm(inc)}</b></div><div><span>Итог</span><b style="color:${bal>=0?GREEN:'var(--bad)'}">${bal<0?'−':''}${fm(Math.abs(bal))}</b></div><div><span>Расходы</span><b class="exp">${fm(exp)}</b></div></div>
+  ${V.f?`<div class="nav" style="margin-top:6px"><button class="ghost" data-a="unf">‹ Все категории</button></div>
+  <h2 style="margin-top:0">${esc(fcat?fcat.name:'Без категории')}<span class="mute" style="font-weight:400;font-size:14px"> · ${V.f.t==='in'?'доходы':'расходы'}</span></h2>
+  <div class="sumg" style="grid-template-columns:1fr 1fr"><div><span>Сумма</span><b class="${V.f.t==='in'?'inc':'exp'}">${fm(ops.reduce((q,o)=>q+o.amount,0))}</b></div><div><span>Операций</span><b>${ops.length}</b></div></div>`:`  <div class="sumg"><div><span>Доходы</span><b class="inc">${fm(inc)}</b></div><div><span>Итог</span><b style="color:${bal>=0?GREEN:'var(--bad)'}">${bal<0?'−':''}${fm(Math.abs(bal))}</b></div><div><span>Расходы</span><b class="exp">${fm(exp)}</b></div></div>
   <div class="seg2" style="margin:0 0 6px"><button class="bi on" data-a="new" data-t="in">+ Доход</button><button class="bo on" data-a="new" data-t="out">+ Расход</button></div>
-  ${exp?'<h2>Расходы по категориям</h2>'+bars('out',exp):''}${inc?'<h2>Доходы по категориям</h2>'+bars('in',inc):''}
+  ${exp?'<h2>Расходы по категориям</h2>'+bars('out',exp):''}${inc?'<h2>Доходы по категориям</h2>'+bars('in',inc):''}`}
   ${ops.length?'<h2>Операции</h2>'+days:'<p class="mute" style="margin-top:16px">За этот период операций нет.</p>'}`;
   window.scrollTo(0,keep?y:0);
 }
@@ -129,6 +133,8 @@ body.addEventListener('click',e=>{
   }
   else if(a==='new')opSheet(null,b.dataset.t);
   else if(a==='edit'){const o=M.ops.find(x=>x.id===b.dataset.id);if(o)opSheet(o)}
+  else if(a==='cat'){V.f={id:b.dataset.id,t:b.dataset.t};view()}
+  else if(a==='unf'){V.f=null;view()}
   else if(a==='cats')catSheet();
   else if(a==='cur')curSheet();
 });
